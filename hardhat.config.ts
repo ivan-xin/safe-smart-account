@@ -44,13 +44,13 @@ import { DeterministicDeploymentInfo } from "hardhat-deploy/dist/types";
 const primarySolidityVersion = SOLIDITY_VERSION || "0.7.6";
 const soliditySettings = SOLIDITY_SETTINGS ? JSON.parse(SOLIDITY_SETTINGS) : undefined;
 
-const deterministicDeployment = (network: string): DeterministicDeploymentInfo => {
+const deterministicDeployment = (network: string): DeterministicDeploymentInfo | undefined => {
     const info = getSingletonFactoryInfo(parseInt(network));
     if (!info) {
-        throw new Error(`
-        Safe factory not found for network ${network}. You can request a new deployment at https://github.com/safe-global/safe-singleton-factory.
-        For more information, see https://github.com/safe-global/safe-contracts#replay-protection-eip-155
-      `);
+        // Return undefined to skip deterministic deployment for networks without factory
+        // This is expected for custom chains like Hetu
+        console.log(`Note: Deterministic deployment not available for network ${network}. Using standard deployment.`);
+        return undefined;
     }
     return {
         factory: info.address,
@@ -120,8 +120,21 @@ const userConfig: HardhatUserConfig = {
             ...sharedNetworkConfig,
             url: `https://api.avax.network/ext/bc/C/rpc`,
         },
+        hetu: {
+            ...sharedNetworkConfig,
+            url: `http://161.97.161.133:18545`,
+            chainId: 560000,
+        },
     },
-    deterministicDeployment,
+    // Disable deterministic deployment for custom networks that don't support legacy transactions
+    deterministicDeployment: (network: string) => {
+        // Only use deterministic deployment for known networks
+        if (["mainnet", "goerli", "polygon", "mumbai", "gnosis", "bsc", "arbitrum", "avalanche"].includes(network)) {
+            return deterministicDeployment(network);
+        }
+        // For custom networks like Hetu, return undefined to skip deterministic deployment
+        return undefined;
+    },
     namedAccounts: {
         deployer: 0,
     },
@@ -138,4 +151,18 @@ if (NODE_URL) {
         url: NODE_URL,
     };
 }
+
+// Override deterministicDeployment to always return undefined for custom network
+const originalDeterministicDeployment = userConfig.deterministicDeployment;
+userConfig.deterministicDeployment = (network: string) => {
+    if (network === "custom" || network === "hetu" || network === "560000") {
+        // Always skip deterministic deployment for Hetu chain
+        return undefined;
+    }
+    if (typeof originalDeterministicDeployment === "function") {
+        return originalDeterministicDeployment(network);
+    }
+    return undefined;
+};
+
 export default userConfig;
